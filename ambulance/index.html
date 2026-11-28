@@ -1,5 +1,7 @@
 <!--
   CHANGELOG (2026-11-28):
+  - Add a top Smart Search entry and read-only Settings tile for the v0.5 preparation.
+  - Integrate the shared WAAFELSS helper and refresh shared modules for all three views.
   - Report the loaded release version once per installation/version without refreshing access.
 
   CHANGELOG (2026-10-09):
@@ -447,6 +449,10 @@
     .btn-vent{background:linear-gradient(180deg,#7DD3FC,#0EA5E9); --btn-fg:#fff}
     .btn-formulary{background:linear-gradient(180deg,#5EB0EF,#2684FF); --btn-fg:#fff}
     .btn-community{background:linear-gradient(180deg,#24d366,#128c7e); --btn-fg:#fff}
+    .home-search-entry{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;min-height:56px;margin:0;padding:14px 16px;border:2px solid var(--header-bg,#0575da);border-radius:14px;background:var(--surface,#fff);color:var(--muted,#616b86);font:700 16px/1.35 system-ui;text-align:left;cursor:pointer;box-shadow:0 3px 10px rgba(15,23,42,.06)}
+    .home-search-entry img{width:26px;height:26px;flex:none}
+    body.app-search-open #homeSearchBtn,body[data-access-type="non_ambulance_staff"] #homeSearchBtn{display:none}
+    .btn-settings{background:linear-gradient(180deg,#446283,#334D6B);--btn-fg:#fff}
     .btn-search{background:linear-gradient(180deg,#3BA7FF,#005FCB);--btn-fg:#fff}
     .btn-pediatrics{background:linear-gradient(180deg,#FF7AB8,#D63384);--btn-fg:#fff}
     .btn-guidelines{background:linear-gradient(180deg,#3BA7FF,#005FCB);--btn-fg:#fff}
@@ -924,8 +930,8 @@
   // APP_VERSION is visible to users. ASSET_VERSION is the hidden cache refresh key.
   // Bump ASSET_VERSION whenever deployed app-owned JS/HTML changes need a fresh load.
   // =========================
-  const APP_VERSION = "v0.4";
-  const ASSET_VERSION = "asset-20261127-ios-1";
+  const APP_VERSION = "v0.5";
+  const ASSET_VERSION = "asset-20261128-ios-v05-1";
   const ASSET_QUERY = `?ver=${encodeURIComponent(ASSET_VERSION)}`;
   const TOOL_MODULE_VERSION = ASSET_VERSION;
   window.__AMBULANCE_ASSET_VERSION = ASSET_VERSION;
@@ -1039,6 +1045,7 @@
     gateSessionPromise = fetch("/gate/session-info", { credentials: "include", cache: "no-store" })
       .then((res) => res.ok ? res.json() : null)
       .then((data) => {
+        if (data?.status !== 'active' || data?.authenticated !== true) window.dispatchEvent(new Event('ambulance-profile-invalidated'));
         const activeAccessType = data?.status === "active" && data?.authenticated === true
           ? data.access_type
           : "";
@@ -1050,6 +1057,7 @@
         return data;
       })
       .catch(() => {
+        window.dispatchEvent(new Event('ambulance-profile-invalidated'));
         gateAccessType = ACCESS_TYPES.NON_AMBULANCE_STAFF;
         document.body.dataset.accessType = gateAccessType;
         window.__AMBULANCE_ACCESS_TYPE = gateAccessType;
@@ -1176,6 +1184,8 @@
     { text:"CPD",              iconType:"material", icon:"school",        color:"btn-cpd",
       href:"#", showDefault:true, protectedHome:true, actionId:"cpd_opportunities" },
 
+    { text:"Settings", iconType:"image", icon:"images/lucide-settings.svg", color:"btn-settings",
+      href:"#", showDefault:true, actionId:"settings" },
     { text:"Stay Connected",   iconType:"image", icon:"images/ic_main_stay_connected.svg", color:"btn-community",
       href:"#", showDefault:true, actionId:"community" },
     { text:"Overtime", iconType:"image", icon:"images/ic_main_overtime.svg", color:"btn-overtime",
@@ -1632,8 +1642,9 @@
         return;
       }
       document.body.classList.add("app-search-open");
+      // Focus inside the tap handler: deferring to rAF loses iOS keyboard permission.
+      input.focus({ preventScroll: true });
       loadGlobalSearchItems().catch(() => {});
-      requestAnimationFrame(() => input.focus());
     }
 
     function renderResults(results){
@@ -2448,6 +2459,12 @@
     const session = await loadGateSession();
     reportLoadedVersion(session);
     initTheme();
+    document.addEventListener('click', event => {
+      const link = event.target.closest?.('a[href]');
+      if (!link || !link.href.startsWith('https://chat.whatsapp.com/')) return;
+      event.preventDefault();
+      import(`./whatsapp_group.js${ASSET_QUERY}`).then(mod => mod.openWhatsAppGroup());
+    });
     initPullRefresh();
     setDisplayedAppVersion(APP_VERSION);
     const globalSearch = initGlobalSearch();
@@ -2572,6 +2589,16 @@ function render(){
     });
 
     secEl.appendChild(head);
+    if (sec.title === "Quick Actions" && allowProtected) {
+      const searchButton = document.createElement("button");
+      searchButton.id = "homeSearchBtn";
+      searchButton.className = "home-search-entry";
+      searchButton.type = "button";
+      searchButton.setAttribute("aria-label", "Open Smart search");
+      searchButton.innerHTML = '<img src="images/lucide-search.svg" alt="" aria-hidden="true"><span>Smart search</span>';
+      searchButton.addEventListener("click", () => globalSearch?.open());
+      secEl.appendChild(searchButton);
+    }
     secEl.appendChild(grid);
     sectionsEl.appendChild(secEl);
   }
@@ -2824,6 +2851,8 @@ function wireCharlieModal(){
 
     document.getElementById("panel-back").addEventListener("click", () => closePanel());
     render();
+    // Queue personal support after consent and existing startup notices.
+    import(`./support_messages.js${ASSET_QUERY}`).then(mod => mod.startSupportMessages(session)).catch(() => {});
 
     function refreshHomeCprTile() {
       if (!document.body.classList.contains("panel-open")) render();
@@ -2857,7 +2886,7 @@ function wireCharlieModal(){
 
   // Sections layout
   const APP_MODE_SECTIONS = [
-    { title: "Quick Actions", items: ["Search","Stay Connected"] },
+    { title: "Quick Actions", items: ["Stay Connected","Settings"] },
     { title: "Resuscitation & Timers", items: ["CPR","WAAFELSS","RSI Checklist","Ventilator Settings"] },
     { title: "Clinical · Calculators", items: ["Pediatrics","Guidelines","Flowcharts","Calculators","Visual Guides","Scores"] },
     { title: "Operations", items: ["Overtime","HOS","AS-Call","Websites","Shift Schedule","CPD"] }

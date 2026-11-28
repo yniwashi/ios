@@ -1,3 +1,4 @@
+// CHANGELOG (2026-11-28): Include shared WAAFELSS source/version diagnostics.
 // /ambulance/app_status.js
 // CHANGELOG (2026-09-28):
 // - Include CPD Opportunities in Admin Panel helper diagnostics.
@@ -371,7 +372,8 @@ function gateStatus(gate, includeAdmin) {
   if (!includeAdmin) return summary;
   return {
     ...summary,
-    raw: gate || null
+    // Personal support payloads and delivery identifiers do not belong in exports.
+    raw: gate ? Object.fromEntries(Object.entries(gate).filter(([key]) => !['support_message','support_message_id'].includes(key))) : null
   };
 }
 
@@ -511,6 +513,11 @@ export async function buildAppStatus(options = {}) {
         ...configuredBlock(config, "formulary", includeAdmin),
         cache: cacheStatus(CACHE_KEYS.formulary, { count: value => value?.items?.length }),
         status: mergeResource(resourceApi, "helpers.formulary", includeAdmin)
+      },
+      waafelss: {
+        ...configuredBlock(config, "waafelss", includeAdmin),
+        cache: cacheStatus("amb_waafelss_v1", { count: value => value?.data?.waafelss?.fields?.length }),
+        status: mergeResource(resourceApi, "helpers.waafelss", includeAdmin)
       },
       cpd_opportunities: {
         configured: true,
